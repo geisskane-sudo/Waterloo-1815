@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <script>
+    // phones and small tablets: lay the page out 1,200 px wide and let the browser shrink it to the screen
+    // (the interface is made for a computer screen), held in landscape
+    (function () {
+      var coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+      var big = Math.max(screen.width, screen.height);
+      if (coarse) document.documentElement.classList.add('touch');
+      if (coarse && big < 1250) {
+        document.querySelector('meta[name=viewport]').setAttribute('content', 'width=1200, user-scalable=no');
+        document.documentElement.classList.add('phone');
+      }
+      // inside a frame (the Claude app) the viewport line is ignored: shrink the interface instead
+      function fit() {
+        var de = document.documentElement, w = Math.max(innerWidth, 1);
+        var s = coarse && w < 1050 ? Math.max(0.5, w / 1100) : 1;
+        de.style.setProperty('--uiz', s); de.classList.toggle('uiz', s < 1);
+      }
+      fit(); addEventListener('resize', fit);
+    })();
+  </script>
+  <title>Waterloo 1815: La Haye Sainte</title>
+  <meta name="claude:search" content="A 3D real-time battle game about La Haye Sainte at Waterloo, 1815. The player holds the walled farm with riflemen of the King's German Legion or storms it as the French, moving companies on a green Belgian battlefield. A strategy wargame in the spirit of Total War.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect width=%2216%22 height=%2216%22 fill=%22%23a33%22/%3E%3Cpath d=%22M3 13 L8 3 L13 13Z%22 fill=%22%23ecd9a8%22/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <canvas id="gl"></canvas>
+  <div id="banners"></div>
+  <div id="touchbar" class="hidden">
+    <button data-t="none" data-ic="clear" title="Clear the selection" aria-label="Clear the selection"></button>
+    <button data-t="all" data-ic="all" title="Select all your units" aria-label="Select all your units"></button>
+    <button data-t="queue" data-ic="queue" title="Queue orders (like Shift)" aria-label="Queue orders (like Shift)"></button>
+    <button data-t="focus" data-ic="focus" title="Centre on the selection" aria-label="Centre on the selection"></button>
+    <button data-t="view" data-ic="view" title="Tactical / close view" aria-label="Tactical / close view"></button>
+    <button data-t="help" data-ic="help" title="Controls" aria-label="Controls"></button>
+  </div>
+  <div id="rotate"><div>Turn your device sideways</div></div>
+  <div id="box"></div>
+
+  <div id="ui" class="hidden">
+    <div id="top"></div>
+    <div id="aim" class="aim hidden"></div>
+    <div id="messages"></div>
+    <div id="flash" class="hidden"></div>
+    <div id="ridebar" class="hidden"></div>
+    <div id="glassview" class="hidden"></div>
+    <div id="stick" class="hidden"><div class="knob"></div></div>
+    <div id="tipbox" class="hidden"></div>
+    <div id="panel" class="hidden"></div>
+    <div id="bottom"><div id="orderbar" class="hidden"></div><div id="cards"></div></div>
+    <div id="mapwrap"><canvas id="minimap"></canvas>
+      <div id="mapbtns"><span class="ug" aria-label="View"><button id="lines-btn" data-ic="lines" title="Fire lines for all units" aria-label="Fire lines" class="on"></button><button id="map-btn" data-ic="map" title="Show or hide the map" aria-label="Map"></button><button id="disp-btn" data-ic="display" title="Display: choose what the screen shows" aria-label="Display settings"></button><button id="ride-btn" data-ic="glass" title="Stand with your headquarters staff [K]" aria-label="At the headquarters"></button></span><span class="ug" aria-label="Game"><button id="speed-btn" title="Game speed" aria-label="Game speed">1×</button><button id="sound-btn" data-ic="sound" title="Sound on or off" aria-label="Sound"></button><button id="full-btn" class="full-btn" data-ic="full" title="Full screen" aria-label="Full screen"></button><button id="help-btn" data-ic="help" title="Controls [H]" aria-label="Controls"></button><button id="quit-btn" data-ic="quit" title="Quit to the main menu (click twice)" aria-label="Quit to the main menu"></button></span></div>
+    </div>
+    <div id="display" class="hidden">
+      <div class="dh">Display</div>
+      <label>Unit banners <select data-d="banners"><option value="full">Full</option><option value="icons">Icons only</option><option value="off">Off</option></select></label>
+      <label>Unit names <select data-d="names"><option value="hover">On hover / selected</option><option value="always">Always</option></select></label>
+      <label><input type="checkbox" data-d="fireLines"> Fire lines</label>
+      <label><input type="checkbox" data-d="ranges"> Range rings</label>
+      <label><input type="checkbox" data-d="sight"> Sight line to the cursor</label>
+      <label><input type="checkbox" data-d="minimap"> Map</label>
+      <label><input type="checkbox" data-d="messages"> Messages</label>
+      <label><input type="checkbox" data-d="top"> Top strip</label>
+      <label><input type="checkbox" data-d="cards"> Unit cards</label>
+      <label><input type="checkbox" data-d="tips"> Tips</label>
+    </div>
+    <div id="tooltip"></div>
+  </div>
+
+  <div id="help" class="overlay hidden"><div class="box">
+    <h2>Controls</h2>
+    <div class="cols">
+      <div><h3>Camera</h3>
+        <p><kbd>W A S D</kbd>/<kbd>arrows</kbd>, <kbd>Ctrl</kbd>+<kbd>left-drag</kbd> or the screen edges move the view · <kbd>Q</kbd>/<kbd>E</kbd> rotate · <kbd>wheel</kbd> zoom<br><kbd>middle-drag</kbd> or <kbd>Alt</kbd>+<kbd>left-drag</kbd> orbit &amp; tilt · <kbd>Ctrl</kbd>+<kbd>↑↓</kbd> tilt (keep tilting to look up at the mountains)<br><kbd>Space</kbd> tactical/close view · <kbd>F</kbd> focus · click or drag on the minimap.<br><kbd>K</kbd> or the glass button: stand with your headquarters staff. <kbd>W A S D</kbd> walk, <kbd>Shift</kbd> runs, <kbd>left-drag</kbd> or <kbd>Q</kbd>/<kbd>E</kbd> look round, <kbd>wheel</kbd> the telescope; <b>Auto-command</b> hands your army to the army AI while you watch</p>
+        <h3>Selection</h3>
+        <p><kbd>left-click</kbd> unit, banner or card · <kbd>shift</kbd>/<kbd>ctrl</kbd> add · <kbd>left-drag</kbd> box (<kbd>Shift</kbd> adds) · <kbd>Ctrl+A</kbd> all · <kbd>Esc</kbd> clear<br><kbd>Ctrl</kbd>+<kbd>1–9</kbd> assign a control group · <kbd>1–9</kbd> recall it (twice to centre on it) · <kbd>Tab</kbd> full details of the selection.</p>
+      </div>
+      <div class="touch-only"><h3>Touch screen</h3>
+        <p><b>Tap</b> your unit, banner or card to add it to the selection (again to drop it) · <b>✕</b> clears · <b>All</b> selects everything<br><b>Tap</b> ground: move (twice quickly: at the double) · <b>tap</b> an enemy: attack (twice: charge)<br><b>Drag</b> pans · <b>pinch</b> zooms · <b>twist</b> with two fingers turns · <b>two fingers up/down</b> tilt<br><b>Long-press, then drag</b>: lay the selected units out along the drag (width and facing); with nothing selected, draw a box<br><b>⇢⇢</b> queues orders (like Shift) · <b>◎</b> centre on the selection · <b>⛰</b> tactical / close view<br><b>Flag</b> on the order bar: give a purpose, then tap a place, an enemy or a friend<br><b>Glass</b> (by the map): stand with your headquarters staff; the thumb-stick walks, drag looks round, pinch works the telescope</p>
+      </div>
+      <div><h3>Before the battle</h3>
+        <p>Right-click or drag inside the shaded zone places a unit. Right-click beyond it, or hold <kbd>Shift</kbd> (on a touch screen <b>⇢⇢</b>), and the order waits for the start: marches, attacks and purposes, as many as you like, one after another. <kbd>Backspace</kbd> takes them back. Enemies in your men's line of sight are shown; those hidden by the ground or lying in cover are not.</p>
+        <p><b>Walls</b>: the farm’s high walls stop everyone. Go in by an opening, or break in a closed gate by moving infantry up against it (sappers are fastest). Men on foot can climb over, slowly and a few at a time.</p>
+        <p><b>Scouts</b> (<kbd>Y</kbd>, or the eye on the order bar): click a place on the field or the map and a scout is placed there; click him again to take him back. When all are placed, press <b>Send out</b> (<kbd>Shift</kbd>+<kbd>Y</kbd>): they go together, once, and only then do you learn their fate. Any you have not placed stay behind; if you forget, they go when the battle begins. A scout may see the enemy near him, see nothing, or be caught; hidden ground is safer than open, and the dark hides both sides. What he saw stands there in grey: it is a while old and can be wrong. Orange rings are villagers' rumours of an ambush. A scout who was caught is found where he fell, when your men come up.</p>
+        <h3>Orders</h3>
+        <p><kbd>right-click</kbd> ground: move (a group keeps its arrangement and marches at the pace of its slowest unit)<br><kbd>right-drag</kbd>: place a formation — the drag is the front rank: its length sets the frontage, its direction the facing<br><kbd>Shift</kbd>: chain orders — hold it while you right-click ground or an enemy, drag a line, or press a formation, fire, <kbd>G</kbd>, <kbd>O</kbd>, <kbd>B</kbd> or <kbd>T</kbd> key (or order-bar button). In Firefox, which opens its own menu on <kbd>Shift</kbd>+right-click, use <kbd>Shift</kbd>+<kbd>left-click</kbd>, or press <kbd>U</kbd> to keep chaining on; each is carried out in turn (a new order without Shift replaces the chain) · <kbd>double right-click</kbd> / <kbd>R</kbd>: at the double<br><kbd>right-click</kbd> enemy: attack (fire from effective range) · <kbd>double right-click</kbd> enemy or <kbd>C</kbd> then right-click: charge<br><kbd>B</kbd> withdraw facing the enemy · <kbd>G</kbd> hold ground · right-click a farmstead, house or sangar: go and occupy it · <kbd>O</kbd> occupy walls &amp; houses where halted · <kbd>Backspace</kbd> halt<br>With units selected, the line to the cursor shows their line of sight: green while in view, red beyond where it is cut.</p>
+        <h3>Purposes</h3>
+        <p><kbd>P</kbd> (again for the next) or the flag on the order bar, then click a place, an enemy or a friend; the officer sees to the rest. <b>Take</b>: go there, clear it and hold it · <b>Hold</b>: defend the ground about a place · <b>Support</b>: keep by a friend and help it · <b>Harass</b>: fire from afar and fall back if rushed. Hold <kbd>Shift</kbd> to string several together: each begins when the one before is done. An ordinary move or attack ends them.</p>
+        <h3>Formations &amp; fire</h3>
+        <p><kbd>F1</kbd> line · <kbd>F2</kbd> column · <kbd>F3</kbd> square · <kbd>F4</kbd> extended · <kbd>F5</kbd> skirmish (or the order bar)<br><kbd>V</kbd> volleys · <kbd>I</kbd> independent · <kbd>X</kbd> fire at will · <kbd>Z</kbd> hold fire<br>Guns: <kbd>T</kbd> deploy / load on mules · <kbd>N</kbd> ammunition</p>
+      </div>
+    </div>
+    <p class="dim">Banner badges explain a unit's state: ⟲ flanked · ♘ cavalry close · ✸ shelled · † officer lost · ◔ low ammunition · ▼ heavy losses · ↯ friends routing · ≈ pinned · ⚔ in close combat · ◌ your guns are ranging · ◉ they are on the target, until it moves. Dashed lines show who is firing at whom. There is no pause.</p>
+    <p class="dim">Rules worth knowing: troops cannot fire through their own men (unless shooting from well above them) · companies refill ammunition near their HQ (gold ring) when not firing · an objective needs a formed body of 15+ men to change hands · hover an enemy with units selected to see how telling their fire will be.</p>
+    <p class="dim"><b>Orders by messenger</b> (or <b>Direct</b>: choose when you set up a skirmish, in the briefing or in Settings): an order leaves from your HQ by voice, bugle or galloper; ✉ marks a unit with one on its way, and its card says how long. Gallopers can be shot and messages misread, so keep the HQ near the fight. The senior officer of a group away from the HQ takes one message for all of it and passes it on; a new order calls back the old one. Its goal beats on the ground until it arrives, and the unit's card says how long that will be. Meanwhile companies form square, face a rush or take cover for themselves. <b>See only what your men can see</b>: shaded ground is out of their sight, smoke and dust hide what is behind them, and a distant enemy is only a body of foot or horse.</p>
+    <p class="dim"><b>Behind the line</b>: a company with half its cartridges gone, or a battery short of shells, is sent pack animals from the HQ; it can also refill beside the HQ or the baggage. Bearers fetch the wounded (▪ on the map), and a company falling back in good order takes some of its own. Keep the road between them clear: a party that meets the enemy is lost. In the heat, rest men near water, a village or the HQ. Baggage with nobody near it takes fright.</p>
+    <p class="dim">Click anywhere to close.</p>
+  </div></div>
+
+  <div id="start" class="overlay screen">
+    <div class="main-wrap">
+      <header class="title-block">
+        <h1>Waterloo 1815</h1>
+        <div class="kicker">La Haye Sainte · 18 June 1815</div>
+      </header>
+      <div class="modes two">
+        <button class="mode" data-play="british"><b>Hold the farm</b><span>Command Baring’s riflemen of the King’s German Legion.</span></button>
+        <button class="mode" data-play="french"><b>Storm the farm</b><span>Command the French of d’Erlon’s corps.</span></button>
+      </div>
+      <nav class="main-nav"><button id="menu-settings-btn">Settings</button></nav>
+      <p class="proto">Rough first version. Best on a computer with a mouse and keyboard.</p>
+    </div>
+  </div>
+
+  <div id="settings" class="overlay screen hidden"><div class="m-panel">
+    <header class="m-head"><button class="m-back" data-back>‹ Back</button><div><h1>Settings</h1><div class="m-sub">Display, sound, controls and the history behind the game</div></div></header>
+    <div class="stabs" role="tablist"><button data-stab="general" class="on">General</button><button data-stab="controls">Controls</button><button data-stab="guide">Field guide</button><button data-stab="notes">Historical notes &amp; sources</button></div>
+    <div class="m-body">
+      <section data-spane="general" class="set-grid">
+        <div><h3>Screen</h3>
+          <div class="row"><button class="full-btn" title="Full screen">Full screen</button></div>
+          <label class="field">Graphics quality <select id="menu-quality"><option value="high">High – shadows &amp; lighting</option><option value="medium">Medium – lighting, no shadows</option><option value="low">Low – fastest</option></select></label>
+          <label class="check"><input type="checkbox" id="menu-blood" checked> Blood (stains and sprays where men fall)</label>
+          <label class="check"><input type="checkbox" id="menu-tips" checked> Show tips during battle</label>
+          <h3>Realism</h3>
+          <h4>How your orders travel</h4><div class="cmd-pick" data-command role="group" aria-label="How your orders travel"></div>
+          <label class="check"><input type="checkbox" data-real="sight"> See only what your men can see</label>
+          <h3>Sound</h3>
+          <div class="opt-grid"><label for="vol-music">Music</label><input type="range" id="vol-music" min="0" max="100">
+            <label for="vol-fx">Effects</label><input type="range" id="vol-fx" min="0" max="100"></div>
+        </div>
+        <div id="set-display"><h3>Battle screen</h3>
+          <label class="field">Unit banners <select data-s="banners"><option value="full">Full</option><option value="icons">Icons only</option><option value="off">Off</option></select></label>
+          <label class="field">Unit names <select data-s="names"><option value="hover">On hover / selected</option><option value="always">Always</option></select></label>
+          <label class="check"><input type="checkbox" data-s="fireLines"> Fire lines</label>
+          <label class="check"><input type="checkbox" data-s="ranges"> Range rings</label>
+          <label class="check"><input type="checkbox" data-s="sight"> Sight line to the cursor</label>
+          <label class="check"><input type="checkbox" data-s="minimap"> Map</label>
+          <label class="check"><input type="checkbox" data-s="messages"> Messages</label>
+          <label class="check"><input type="checkbox" data-s="top"> Top strip</label>
+          <label class="check"><input type="checkbox" data-s="cards"> Unit cards</label>
+          <p class="note">Settings are remembered on this computer.</p>
+        </div>
+      </section>
+      <section data-spane="controls" class="hidden" id="set-controls"></section>
+      <section data-spane="guide" class="hidden"><div id="guide-body"></div></section>
+      <section data-spane="notes" class="hidden notes">
+        <p>This is a rough first version of a real fight. What is documented and what is guessed is marked below.</p>
+        <div id="history-body"></div>
+        <h2>Weapon data and evidence</h2>
+        <p>Every figure in the game data is tagged <span class="ev documented">documented</span> <span class="ev interpretation">interpretation</span> <span class="ev abstraction">abstraction</span>.</p>
+        <div id="notes-body"></div>
+        <div id="credits-body"></div>
+      </section>
+    </div>
+  </div></div>
+
+  <div id="brief" class="overlay hidden"><div class="box start">
+    <div class="kicker">Briefing</div>
+    <h1 id="brief-title"></h1>
+    <div id="brief-sub" class="dim"></div>
+    <div id="brief-aim" class="aim"></div>
+    <div id="brief-text"></div>
+    <div id="brief-cond" class="row small"><label>Time <select id="brief-light"><option value="day">Day</option><option value="dawn">Dawn</option><option value="dusk">Dusk</option><option value="night">Night</option></select></label> <label>Weather <select id="brief-weather"><option value="clear">Clear</option><option value="rain">Rain</option><option value="snow">Snow</option></select></label></div>
+    <h3 id="brief-cmd">How your orders travel</h3><div class="cmd-pick" data-command role="group" aria-label="How your orders travel"></div>
+    <div class="row small" id="brief-real"><label class="check"><input type="checkbox" data-real="sight"> See only what your men can see</label></div>
+    <div class="row"><button id="brief-start" class="big">Deploy</button><button id="brief-back">Back</button></div>
+    <p class="dim small">Press <kbd>H</kbd> in battle for controls.</p>
+  </div></div>
+
+  <div id="loading" class="overlay hidden"><div class="box"><h2>Preparing the battlefield…</h2></div></div>
+  <div id="error" class="overlay hidden"></div>
+  <div id="end" class="overlay hidden"></div>
+  <div id="guide" class="overlay screen dlg-wrap hidden"><div class="m-panel">
+    <header class="m-head"><button class="m-back">‹ Back to the battle</button><div><h1 class="g-title">Field guide</h1></div></header>
+    <div class="m-body"></div>
+  </div></div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
