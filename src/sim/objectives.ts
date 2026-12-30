@@ -36,6 +36,7 @@ export class Objectives {
 
   owner(o: ObjectiveState): Side | null { return o.progress >= 1 ? 'british' : o.progress <= -1 ? 'french' : null; }
 
+  private toCome(side: Side) { return this.w.units.some(u => u.side === side && u.ai.pending); }
   strength(side: Side) {
     let alive = 0, effective = 0;
     for (const u of this.w.units) if (u.side === side && !u.def.baggage) {
@@ -93,7 +94,7 @@ export class Objectives {
     this.trackCollapse(dt);
     if (this.collapseT[def] >= COLLAPSE_S) return this.end(att, txt.defenderBroken ?? `The ${SIDE_NAMES[def]} force has broken.`);
     if (ds.alive < ds.start * (1 - v.lossLimit[def])) return this.end(att, `${SIDE_NAMES[def]} losses are too heavy: the position is abandoned.`);
-    if (as.alive < as.start * (1 - v.lossLimit[att])) return this.end(def, txt.attackerBroken ?? `${SIDE_NAMES[att]} casualties are too heavy to continue: the attack is called off.`);
+    if (as.alive < as.start * (1 - v.lossLimit[att]) && !this.toCome(att)) return this.end(def, txt.attackerBroken ?? `${SIDE_NAMES[att]} casualties are too heavy to continue: the attack is called off.`);
     if (this.collapseT[att] >= COLLAPSE_S) return this.end(def, `The ${SIDE_NAMES[att]} force has broken. The attack has failed.`);
   }
 
@@ -105,7 +106,8 @@ export class Objectives {
     const w = this.w, v = w.scenario.victory;
     for (const side of ['british', 'french'] as Side[]) {
       const st = this.strength(side);
-      const low = st.effective < st.start * (1 - v.breakFraction[side]);
+      // (an army with fresh troops still to come is not beaten yet)
+      const low = st.effective < st.start * (1 - v.breakFraction[side]) && !this.toCome(side);
       if (low && this.collapseT[side] === 0) w.message(`The ${SIDE_NAMES[side]} army is close to breaking!`, side === w.playerSide ? otherSide(side) : side);
       if (!low && this.collapseT[side] > 0) w.message(`The ${SIDE_NAMES[side]} army steadies.`, side);
       this.collapseT[side] = low ? this.collapseT[side] + dt : 0;
