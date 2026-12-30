@@ -29,3 +29,6 @@ Waterloo as a chain of moments: Hougoumont, d'Erlon, the cavalry, La Haye Sainte
 - Uniforms are first guesses on Khyber's bodies (shako, bicorne, helmet). No front-page picture.
 - Tribal and convoy code from Khyber is still in `sim/operations.ts`, `ai/envelop.ts`, `ai/enemyAI.ts` but unused.
 - `docs/notes/` describes the engine as it was in Khyber.
+
+## Publishing
+Update the artifact https://claude.ai/artifact/1U4mf1BSz5KwwcWY67HuAS (slug 03c767b3-9b1e-4d90-8f4d-ff471f35a3b3) with `dist/index.html`, `main.js`, `styles.css`; its other files are kept. Say "updated", not "published".
